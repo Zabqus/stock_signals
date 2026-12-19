@@ -1,0 +1,13 @@
+{
+  "skills": {
+    "alphaear-news": {
+      "commit": "853f09b4d0baae747759ed31e21ed5c5b2316a5f",
+      "computedHash": "9b189be51186f2a6245a11ff846966fa8673a6113553da5c5373f742d7877161",
+      "installMode": "copy",
+      "skillPath": "skills/alphaear-news/SKILL.md",
+      "source": "RKiding/Awesome-finance-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
