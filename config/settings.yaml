@@ -1,7 +1,8 @@
 # Ustawienia skanera. Wszystko tu można zmieniać bez dotykania kodu.
 
 data:
-  period: 2y          # ile historii pobrać (min. ~1y, bo SMA200)
+  period: 2y          # ile historii pobrać do skanu (min. ~1y, bo SMA200)
+  backtest_period: 5y # dłuższa historia do backtestu
   interval: 1d        # świece dzienne = swing trading
   cache_hours: 12     # jak długo trzymać pobrane dane w data/cache
 

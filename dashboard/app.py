@@ -96,5 +96,8 @@ with tab_bt:
         if trades.empty:
             st.info("Brak transakcji.")
         else:
-            st.dataframe(summarize(trades), use_container_width=True)
-            st.dataframe(trades.sort_values("entry_date", ascending=False), use_container_width=True, hide_index=True)
+            st.dataframe(summarize(trades, "2024-07-01"), use_container_width=True)
+            st.caption("'losowe' = wejście co drugą sesję z tym samym SL/TP i kosztami – punkt odniesienia.")
+            signal_trades = trades[trades.strategy == "sygnały"].drop(columns="strategy")
+            st.dataframe(signal_trades.sort_values("entry_date", ascending=False),
+                         use_container_width=True, hide_index=True)

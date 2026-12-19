@@ -27,20 +27,20 @@ class Prepared:
     score: pd.Series
 
 
-def load_prices(cfg: Config, ticker: str) -> pd.DataFrame:
+def load_prices(cfg: Config, ticker: str, period: str | None = None) -> pd.DataFrame:
     d = cfg.settings.get("data", {})
-    return get_prices(ticker, d.get("period", "2y"), d.get("interval", "1d"), d.get("cache_hours", 12))
+    return get_prices(ticker, period or d.get("period", "2y"), d.get("interval", "1d"), d.get("cache_hours", 12))
 
 
-def load_regime(cfg: Config) -> pd.Series:
-    bench = load_prices(cfg, cfg.benchmark)
-    vix = load_prices(cfg, cfg.volatility_index) if cfg.volatility_index else None
+def load_regime(cfg: Config, period: str | None = None) -> pd.Series:
+    bench = load_prices(cfg, cfg.benchmark, period)
+    vix = load_prices(cfg, cfg.volatility_index, period) if cfg.volatility_index else None
     return regime_series(bench, vix, cfg.settings.get("thresholds", {}),
                          cfg.get("indicators", "sma_slow", 200))
 
 
-def prepare(cfg: Config, ticker: str, regime: pd.Series | None) -> Prepared | None:
-    raw = load_prices(cfg, ticker)
+def prepare(cfg: Config, ticker: str, regime: pd.Series | None, period: str | None = None) -> Prepared | None:
+    raw = load_prices(cfg, ticker, period)
     if raw.empty or len(raw) < 60:
         log.warning("%s: za mało danych (%d sesji)", ticker, len(raw))
         return None

@@ -82,18 +82,42 @@ def simulate(ticker: str, df: pd.DataFrame, score: pd.Series, settings: dict, si
 
 
 def run_backtest(cfg: Config, tickers: list[str] | None = None, sides=("LONG", "SHORT")) -> pd.DataFrame:
-    regime = load_regime(cfg)
-    trades: list[Trade] = []
+    """Transakcje ze strategii ("sygnały") i z losowego wejścia ("losowe") jako punkt odniesienia.
+
+    Losowe = wejście co drugą sesję w każdej spółce, z tym samym SL/TP, horyzontem i kosztami.
+    Strategia ma sens tylko wtedy, gdy wyraźnie bije losowe wejście, i to w obu okresach.
+    """
+    period = cfg.get("data", "backtest_period", "5y")
+    regime = load_regime(cfg, period)
+    rows: list[dict] = []
     for t in tickers or cfg.tickers:
-        p = prepare(cfg, t, regime)
-        if p is not None:
-            trades.extend(simulate(t, p.df, p.score, cfg.settings, sides))
-    return pd.DataFrame([vars(t) for t in trades])
+        p = prepare(cfg, t, regime, period)
+        if p is None:
+            continue
+        rows += [{**vars(tr), "strategy": "sygnały"} for tr in simulate(t, p.df, p.score, cfg.settings, sides)]
+        valid = p.df["atr"].notna()
+        for side in sides:
+            fake = pd.Series(0.0, index=p.df.index)
+            fake.iloc[1::2] = 1.0 if side == "LONG" else -1.0
+            random_settings = {**cfg.settings, "thresholds": {**cfg.settings.get("thresholds", {}), "min_score": 0.5}}
+            rows += [{**vars(tr), "strategy": "losowe"}
+                     for tr in simulate(t, p.df[valid], fake[valid], random_settings, (side,))]
+    return pd.DataFrame(rows)
 
 
-def summarize(trades: pd.DataFrame) -> pd.DataFrame:
+def summarize(trades: pd.DataFrame, split: str | None = None) -> pd.DataFrame:
+    """Statystyki wg strategii i strony; z `split` (data) osobno przed i po tej dacie."""
     if trades.empty:
         return pd.DataFrame()
+    trades = trades.copy()
+    if "strategy" not in trades:
+        trades["strategy"] = "sygnały"
+    keys = ["strategy", "side"]
+    if split:
+        cut = pd.Timestamp(split)
+        trades["okres"] = (pd.to_datetime(trades["signal_date"]) >= cut).map(
+            {False: f"do {cut.date()}", True: f"od {cut.date()}"})
+        keys = ["okres"] + keys
 
     def stats(g: pd.DataFrame) -> pd.Series:
         wins, losses = g.loc[g.ret_pct > 0, "ret_pct"], g.loc[g.ret_pct <= 0, "ret_pct"]
@@ -106,6 +130,4 @@ def summarize(trades: pd.DataFrame) -> pd.DataFrame:
             "najgorsza_%": round(g.ret_pct.min(), 2),
         })
 
-    by_side = trades.groupby("side").apply(stats, include_groups=False)
-    by_side.loc["RAZEM"] = stats(trades)
-    return by_side
+    return trades.groupby(keys).apply(stats, include_groups=False)

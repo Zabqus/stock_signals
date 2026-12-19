@@ -60,9 +60,11 @@ def cmd_backtest(args: argparse.Namespace) -> None:
     if trades.empty:
         print("Brak transakcji w historii – obniż min_score albo dodaj tickery.")
         return
-    print(summarize(trades).to_string())
+    print(summarize(trades, args.split).to_string())
+    print("\n'losowe' = wejście co drugą sesję, ten sam SL/TP i koszty. Sygnały mają sens tylko,"
+          " jeśli wyraźnie je biją (w obu okresach przy --split).")
     if args.out:
-        trades.to_csv(args.out, index=False)
+        trades[trades.strategy == "sygnały"].drop(columns="strategy").to_csv(args.out, index=False)
         print(f"\nTransakcje zapisane do {args.out}")
     print("\nWyniki historyczne nie gwarantują przyszłych. Koszty są przybliżone.")
 
@@ -86,6 +88,7 @@ def main(argv: list[str] | None = None) -> None:
     p = sub.add_parser("backtest", help="sprawdź sygnały na historii")
     p.add_argument("-t", "--tickers", nargs="+", type=str.upper)
     p.add_argument("--side", choices=["LONG", "SHORT"], type=str.upper)
+    p.add_argument("--split", metavar="RRRR-MM-DD", help="osobne wyniki przed i po tej dacie (trening/test)")
     p.add_argument("--out", help="zapisz listę transakcji do CSV")
     p.set_defaults(func=cmd_backtest)
 
