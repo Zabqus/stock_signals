@@ -23,6 +23,10 @@ CREATE TABLE IF NOT EXISTS proposals (
     reasons TEXT,
     UNIQUE (bar_date, ticker, side)
 );
+CREATE TABLE IF NOT EXISTS alerts_sent (
+    key TEXT PRIMARY KEY,
+    sent_at TEXT NOT NULL
+);
 """
 
 
@@ -48,3 +52,24 @@ def save(analyses: list[Analysis]) -> int:
             rows,
         )
         return cur.rowcount
+
+
+def alert_key(a: Analysis) -> str:
+    return a.tag or f"scan:{a.ticker}:{a.side}:{a.date:%Y-%m-%d}"
+
+
+def only_new(analyses: list[Analysis]) -> list[Analysis]:
+    """Propozycje, o których jeszcze nie było alertu (bez zapisywania)."""
+    picks = [a for a in analyses if a.is_signal]
+    if not picks:
+        return []
+    with connect() as con:
+        seen = {r[0] for r in con.execute("SELECT key FROM alerts_sent")}
+    return [a for a in picks if alert_key(a) not in seen]
+
+
+def mark_sent(analyses: list[Analysis]) -> None:
+    now = datetime.now().isoformat(timespec="seconds")
+    with connect() as con:
+        con.executemany("INSERT OR IGNORE INTO alerts_sent (key, sent_at) VALUES (?, ?)",
+                        [(alert_key(a), now) for a in analyses])

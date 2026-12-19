@@ -36,6 +36,7 @@ class Analysis:
     vol_ratio: float | None = None
     atr: float | None = None
     news: list[str] = field(default_factory=list)
+    tag: str = ""  # klucz do pomijania powtórzonych alertów
 
     @property
     def is_signal(self) -> bool:
