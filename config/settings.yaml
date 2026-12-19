@@ -24,7 +24,7 @@ weights:
   volume_spike: 0.5
   market_regime: 1.0
   news_sentiment: 0.75   # tylko przy bieżącym skanie (brak historii do backtestu)
-  insider_buying: 1.0    # tylko przy bieżącym skanie
+  insider_buying: 1.0    # zdarzenie insiderskie z OpenInsider (sekcja insiders)
 
 thresholds:
   min_score: 2.5              # od ilu punktów pokazać propozycję
@@ -52,5 +52,14 @@ events:
   enabled: true
   news_lookback_days: 3
   news_min_scored: 3          # min. nagłówków z wydźwiękiem, żeby sentyment się liczył
-  insider_lookback_days: 90
-  insider_min_value: 100000   # min. łączna wartość zakupów insiderów w USD
+
+# Sygnał insiderski (dane z OpenInsider = raporty Form 4 z SEC)
+insiders:
+  window_days: 30             # okno, w którym sumujemy zakupy
+  min_value: 500000           # min. łączna wartość zakupów w USD
+  min_insiders: 2             # "cluster buy": tylu różnych insiderów…
+  officer_alone: true         # …albo wystarczy sam CEO/CFO/prezes/przewodniczący
+  min_price: 5.0              # pomijamy groszówki
+  min_dollar_volume: 10000000 # min. średni obrót dzienny (USD) – żeby dało się handlować
+  lookback_days: 30           # skaner pokazuje zdarzenia z tylu ostatnich dni
+  horizon_days: 20            # tyle sesji trzymania testowało insider-backtest

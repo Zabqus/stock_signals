@@ -19,17 +19,18 @@ log = logging.getLogger(__name__)
 MAX_LEN = 4000  # limit Telegrama to 4096 znaków
 
 
-def format_message(analyses: list[Analysis]) -> str:
+def format_message(analyses: list[Analysis], title: str = "Propozycje", macro: list[str] | None = None) -> str:
     picks = [a for a in analyses if a.is_signal]
     if not picks:
-        return "Brak propozycji powyżej progu."
-    parts = [f"<b>Propozycje ({len(picks)})</b>"]
+        return f"{title}: brak propozycji."
+    parts = [f"<b>{html.escape(title)} ({len(picks)})</b>"]
+    if macro:
+        parts.append("\n".join(html.escape(m) for m in macro))
     for a in picks:
         icon = "🟢" if a.side == "LONG" else "🔴"
-        block = [
-            f"{icon} <b>{a.side} {html.escape(a.ticker)}</b>  wynik {a.score:+.1f}",
-            f"wejście ~{a.entry:.2f} | SL {a.stop:.2f} | TP {a.take_profit:.2f} | {a.horizon_days} sesji",
-        ]
+        block = [f"{icon} <b>{a.side} {html.escape(a.ticker)}</b>  wynik {a.score:+.1f}"]
+        if a.entry is not None:
+            block.append(html.escape(a.levels_text()))
         block += [f"+ {html.escape(r)}" for r in a.bull] + [f"− {html.escape(r)}" for r in a.bear]
         parts.append("\n".join(block))
     parts.append("<i>Narzędzie analityczne, nie porada inwestycyjna. Short w XTB = CFD.</i>")

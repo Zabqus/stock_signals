@@ -18,7 +18,9 @@ copy .env.example .env      # uzupełnij Telegram (opcjonalnie Finnhub)
 .venv\Scripts\python -m stock_signals scan             # skan listy z config/watchlist.yaml
 .venv\Scripts\python -m stock_signals scan --alert     # + Telegram
 .venv\Scripts\python -m stock_signals scan -t NVDA AMD --no-events
-.venv\Scripts\python -m stock_signals backtest --out trades.csv
+.venv\Scripts\python -m stock_signals backtest --split 2024-07-01
+.venv\Scripts\python -m stock_signals insiders --details      # zakupy insiderów, cały rynek USA
+.venv\Scripts\python -m stock_signals insider-backtest --split 2024-07-01
 .venv\Scripts\python -m stock_signals dashboard        # http://localhost:8501
 .venv\Scripts\python -m pytest
 ```
@@ -38,7 +40,7 @@ dane (Yahoo) → wskaźniki → reguły (+1/-1) → wynik = Σ waga × kierunek 
 | `volume_spike` | wolumen ≥2.5× na wzrostowej świecy | na spadkowej |
 | `market_regime` | SPY nad SMA200 i VIX < 20 | SPY pod SMA200 lub VIX > 30 |
 | `news_sentiment` | wydźwięk newsów > +0.2 | < −0.2 |
-| `insider_buying` | zakupy insiderów ≥ $100k / 90 dni | – |
+| `insider_buying` | zdarzenie insiderskie z ostatnich 30 dni (niżej) | – |
 
 Propozycja pojawia się, gdy |wynik| ≥ `min_score`. Stop = 2×ATR, TP = 2× odległość stopu,
 wielkość pozycji z ryzyka 1% konta (`account_size` podaj w USD, bo ceny są w USD).
@@ -47,18 +49,47 @@ Wszystkie wagi i progi: [config/settings.yaml](config/settings.yaml).
 Newsy i insiderzy liczą się tylko w bieżącym skanie; backtest testuje sygnały cenowe
 (wejście na otwarciu następnej sesji, SL przed TP, spread i swap CFD dla shortów).
 
+## Sygnał insiderski (najmocniejszy w testach)
+
+Źródło: [OpenInsider](http://openinsider.com), czyli raporty Form 4 z SEC (pełna historia, bez klucza).
+Zdarzenie = w 30 dni insiderzy (bez funduszy, które są tylko 10% akcjonariuszem) kupili za ≥ $500k,
+przy czym kupowały ≥ 2 osoby (cluster buy) **albo** kupił CEO/CFO/prezes/przewodniczący.
+Pomijane są akcje < $5 i spółki z obrotem < $10 mln dziennie. Ustawienia: sekcja `insiders`.
+
+Backtest 2022–2026 (`insider-backtest`): ~1100 zdarzeń, wejście na otwarciu dzień po raporcie,
+porównanie z losowym wejściem w **tych samych** spółkach, po 20 sesjach:
+
+| | trafność | mediana | średnia |
+|---|---|---|---|
+| do 07.2024: insiderzy / losowe | 50,6% / 47,8% | +0,31% / −0,50% | +0,47% / +0,40% |
+| od 07.2024: insiderzy / losowe | 57,5% / 51,8% | +1,41% / +0,43% | +1,99% / +1,97% |
+
+Przewaga w trafności i medianie jest spójna (oba okresy, cluster i CEO osobno, małe i duże spółki),
+ale średni zwrot nie jest istotnie wyższy, a ~20% zdarzeń nie ma notowań (spółki wycofane z
+giełdy, część to bankruci), co zawyża wynik. To przewaga skromna, nie maszynka do pieniędzy.
+
+Sygnały techniczne z tabeli wyżej **nie biły** losowego wejścia (`backtest --split`), shorty traciły.
+
+## Kontekst Fed z Polymarket
+
+Na początku `scan`, `insiders`, w alertach i na dashboardzie: prawdopodobieństwa decyzji Fed
+na dwóch najbliższych posiedzeniach z rynków predykcyjnych Polymarket. Tylko kontekst, bez punktów.
+
 ## Struktura
 
 ```
 config/            watchlist.yaml, settings.yaml
 src/stock_signals/
-  data/            prices.py (Yahoo + cache), news.py, insiders.py
+  data/            prices.py (Yahoo + cache), news.py, openinsider.py, polymarket.py
   indicators.py    SMA, EMA, RSI, MACD, ATR, wolumen, szczyty/dołki
   signals.py       reguły (dodawaj tutaj nowe)
   market.py        kondycja rynku (SPY + VIX)
   scoring.py       wynik, strona, SL/TP, wielkość pozycji
   scanner.py       skan listy
-  backtest.py      symulacja na historii
+  backtest.py      symulacja sygnałów cenowych vs losowe wejście
+  insider_events.py  zakupy → zdarzenia (cluster / CEO)
+  insider_scan.py    świeże zdarzenia z całego rynku + poziomy ryzyka
+  insider_backtest.py  event study zdarzeń insiderskich
   storage.py       historia propozycji w data/signals.db
   alerts/telegram.py
 dashboard/app.py   Streamlit: skaner, wykres, backtest
@@ -67,18 +98,12 @@ dashboard/app.py   Streamlit: skaner, wykres, backtest
 
 ## Skill alphaear-news
 
-Zainstalowany w projekcie (`.claude/skills/alphaear-news`) z
-[RKiding/Awesome-finance-skills](https://github.com/RKiding/Awesome-finance-skills).
-Daje Claude'owi dostęp do gorących newsów (WallstreetCN, Hacker News, głównie źródła chińskie)
-i rynków predykcyjnych Polymarket (np. szanse obniżki stóp przez Fed). Używasz go, prosząc
-Claude'a w tym folderze np. „sprawdź Polymarket pod kątem Fed”. Wymaga `loguru` (jest w .venv).
-
-Przydatne później z tego samego repo: `alphaear-sentiment` (FinBERT zamiast słownika w
-`data/news.py`), `alphaear-signal-tracker`.
-
-```powershell
-npx skills add RKiding/Awesome-finance-skills -s alphaear-sentiment -a claude-code -p
-```
+Zainstalowany w `.claude/skills/alphaear-news` z
+[RKiding/Awesome-finance-skills](https://github.com/RKiding/Awesome-finance-skills). To skill dla
+Claude'a w czacie, nie część aplikacji. Testy na żywo (12.2026): „gorące newsy” to głównie chińskie
+źródła o Chinach (WallstreetCN, Weibo, Zhihu) i Hacker News, a domyślna lista Polymarket to
+polityka (nominacje 2028). Dla akcji USA realnie przydatny był pomysł z Polymarket, więc aplikacja
+ma własny moduł `data/polymarket.py`, filtrowany do decyzji Fed.
 
 ## Dalej (wg planu z notatki)
 

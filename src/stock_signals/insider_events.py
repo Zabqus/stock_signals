@@ -10,10 +10,12 @@ Data zdarzenia = data raportu, który domknął warunek – dopiero wtedy inform
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date, timedelta
 
 import pandas as pd
 
-from stock_signals.data.openinsider import is_insider, is_officer
+from stock_signals.config import Config
+from stock_signals.data.openinsider import get_purchases, is_insider, is_officer
 
 
 @dataclass
@@ -42,11 +44,11 @@ def build_events(purchases: pd.DataFrame, rules: EventRules | None = None) -> pd
     window = pd.Timedelta(days=rules.window_days)
     events = []
     for ticker, g in df.groupby("ticker", sort=False):
-        last_event = pd.Timestamp.min
+        last_event = None
         rows = g.to_dict("records")
         for i, row in enumerate(rows):
             now = row["filing_date"]
-            if now - last_event < window:
+            if last_event is not None and now - last_event < window:
                 continue  # to samo skupisko zakupów już dało zdarzenie
             recent = [r for r in rows[: i + 1] if now - r["filing_date"] <= window]
             people = {r["insider"] for r in recent}
@@ -65,3 +67,14 @@ def build_events(purchases: pd.DataFrame, rules: EventRules | None = None) -> pd
                 })
                 last_event = now
     return pd.DataFrame(events, columns=cols).sort_values("event_date").reset_index(drop=True)
+
+
+def recent_events(cfg: Config, days: int | None = None) -> pd.DataFrame:
+    ins = cfg.settings.get("insiders", {})
+    days = days or int(ins.get("lookback_days", 30))
+    rules = EventRules.from_settings(cfg.settings)
+    # zakupy z okna przed początkiem okresu też się liczą do „skupiska”
+    purchases = get_purchases(date.today() - timedelta(days=days + rules.window_days))
+    events = build_events(purchases, rules)
+    cutoff = pd.Timestamp(date.today() - timedelta(days=days))
+    return events[events["event_date"] >= cutoff].reset_index(drop=True)
