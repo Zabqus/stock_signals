@@ -13,6 +13,8 @@ from plotly.subplots import make_subplots
 
 from stock_signals.backtest import run_backtest, summarize
 from stock_signals.config import load_config
+from stock_signals.data.polymarket import fed_outlook
+from stock_signals.insider_scan import insider_ideas
 from stock_signals.scanner import load_regime, prepare, scan
 
 st.set_page_config(page_title="Stock signals", layout="wide")
@@ -22,6 +24,16 @@ cfg = load_config()
 @st.cache_data(ttl=3600, show_spinner="Skanuję rynek…")
 def cached_scan(tickers: tuple[str, ...], with_events: bool):
     return scan(cfg, list(tickers), with_events)
+
+
+@st.cache_data(ttl=3600, show_spinner="Pobieram zakupy insiderów…")
+def cached_insiders():
+    return insider_ideas(cfg)
+
+
+@st.cache_data(ttl=3600)
+def cached_fed():
+    return fed_outlook()
 
 
 @st.cache_data(ttl=3600)
@@ -40,7 +52,10 @@ with st.sidebar:
         st.cache_data.clear()
     st.caption("Narzędzie analityczne, nie porada inwestycyjna. Short w XTB = CFD.")
 
-tab_scan, tab_chart, tab_bt = st.tabs(["Skaner", "Wykres", "Backtest"])
+for line in cached_fed():
+    st.info(line)
+
+tab_scan, tab_ins, tab_chart, tab_bt = st.tabs(["Skaner", "Insiderzy", "Wykres", "Backtest"])
 
 results = cached_scan(tuple(tickers), with_events) if tickers else []
 
@@ -68,6 +83,23 @@ with tab_scan:
                 st.markdown("**Newsy:**")
                 for n in a.news:
                     st.markdown(f"- {n}")
+
+with tab_ins:
+    st.write("Świeże zakupy insiderów (cluster buy albo CEO/CFO) w płynnych spółkach z całego rynku USA. "
+             "Backtest 2022–2026: ok. +5 pp trafności i wyższa mediana niż losowe wejście, "
+             "średni zwrot bez istotnej przewagi. Trzymanie 20 sesji, bez TP.")
+    ideas = cached_insiders()
+    st.dataframe(pd.DataFrame([{
+        "ticker": a.ticker, "spółka": a.news[0] if a.news else "", "aktywne": a.is_signal,
+        "zamknięcie": round(a.close, 2), "SL": a.stop and round(a.stop, 2), "szt.": a.qty,
+        "zostało sesji": a.horizon_days, "zakup": a.bull[0] if a.bull else "", "od raportu": a.bull[1] if len(a.bull) > 1 else "",
+    } for a in ideas]), use_container_width=True, hide_index=True)
+    for a in ideas:
+        if a.news:
+            with st.expander(f"{a.ticker} – kto kupował"):
+                st.write(a.news[1])
+                for r in a.bull[2:] + a.bear:
+                    st.markdown(f"- {r}")
 
 with tab_chart:
     if tickers:

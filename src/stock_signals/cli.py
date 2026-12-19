@@ -4,6 +4,8 @@
   python -m stock_signals scan --alert      # + wyślij propozycje na Telegram
   python -m stock_signals scan -t NVDA AMD  # wybrane tickery
   python -m stock_signals backtest          # historyczna skuteczność sygnałów
+  python -m stock_signals insiders          # świeże zakupy insiderów na całym rynku USA
+  python -m stock_signals insider-backtest  # historyczna skuteczność sygnału insiderów
   python -m stock_signals dashboard         # dashboard w przeglądarce (streamlit)
 """
 from __future__ import annotations
@@ -27,6 +29,7 @@ def cmd_scan(args: argparse.Namespace) -> None:
     from stock_signals.scanner import scan
 
     cfg = load_config()
+    macro = _print_macro(not args.no_events)
     results = scan(cfg, args.tickers, with_events=not args.no_events)
     picks = [a for a in results if a.is_signal]
 
@@ -47,8 +50,69 @@ def cmd_scan(args: argparse.Namespace) -> None:
     if saved:
         print(f"(zapisano {saved} nowych propozycji w data/signals.db)")
     if args.alert and picks:
-        sent = telegram.send(telegram.format_message(results), cfg.env["TELEGRAM_BOT_TOKEN"], cfg.env["TELEGRAM_CHAT_ID"])
+        sent = telegram.send(telegram.format_message(results, macro=macro),
+                             cfg.env["TELEGRAM_BOT_TOKEN"], cfg.env["TELEGRAM_CHAT_ID"])
         print("Alert wysłany na Telegram." if sent else "Alertu nie wysłano (sprawdź .env).")
+
+
+def _print_macro(enabled: bool = True) -> list[str]:
+    if not enabled:
+        return []
+    from stock_signals.data.polymarket import fed_outlook
+
+    macro = fed_outlook()
+    for line in macro:
+        print(line)
+    if macro:
+        print()
+    return macro
+
+
+def cmd_insiders(args: argparse.Namespace) -> None:
+    from stock_signals.alerts import telegram
+    from stock_signals.insider_scan import insider_ideas
+
+    cfg = load_config()
+    macro = _print_macro()
+    ideas = insider_ideas(cfg, args.days)
+    active = [a for a in ideas if a.is_signal]
+    print(f"=== Zakupy insiderów (ostatnie {args.days or cfg.get('insiders', 'lookback_days', 30)} dni,"
+          f" płynne spółki): {len(ideas)}, w oknie trzymania: {len(active)} ===\n")
+    for a in ideas:
+        print(a.summary())
+        if args.details and a.news:
+            print(f"  {a.news[0]}: {a.news[1]}")
+        print()
+    print("Backtest 2022–2026: ok. +5 pp trafności i wyższa mediana niż losowe wejście w te same spółki;\n"
+          "średni zwrot nie był istotnie wyższy. Traktuj to jako przewagę skromną.")
+    print(DISCLAIMER)
+    if args.alert and active:
+        sent = telegram.send(telegram.format_message(active, "Zakupy insiderów", macro),
+                             cfg.env["TELEGRAM_BOT_TOKEN"], cfg.env["TELEGRAM_CHAT_ID"])
+        print("Alert wysłany na Telegram." if sent else "Alertu nie wysłano (sprawdź .env).")
+
+
+def cmd_insider_backtest(args: argparse.Namespace) -> None:
+    from stock_signals.data.openinsider import get_purchases
+    from stock_signals.insider_backtest import run_event_study, summarize_events
+    from stock_signals.insider_events import EventRules, build_events
+
+    cfg = load_config()
+    print("Pobieram zakupy insiderów (pierwszy raz kilka minut, potem z cache)…")
+    events = build_events(get_purchases(args.start), EventRules.from_settings(cfg.settings))
+    # zdarzenia z ostatnich ~3 miesięcy nie mają jeszcze pełnych 60 sesji
+    events = events[events["event_date"] < pd.Timestamp.today() - pd.Timedelta(days=95)]
+    print(f"Zdarzeń: {len(events)}. Pobieram notowania…")
+    res = run_event_study(events, cfg.settings)
+    status = res.drop_duplicates(["ticker", "event_date"])["status"].value_counts()
+    print("Status zdarzeń:", ", ".join(f"{k}: {v}" for k, v in status.items()))
+    pd.set_option("display.width", 250)
+    print(summarize_events(res, args.split).to_string())
+    print("\n'vs SPY' = zwrot ponad S&P 500 w tych samych dniach. 'losowe' = wejścia w innych dniach w tych"
+          " samych spółkach.\nBrak notowań = spółki wycofane z giełdy (m.in. bankruci) – to zawyża wyniki.")
+    if args.out:
+        res.to_csv(args.out, index=False)
+        print(f"Wyniki zapisane do {args.out}")
 
 
 def cmd_backtest(args: argparse.Namespace) -> None:
@@ -91,6 +155,18 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--split", metavar="RRRR-MM-DD", help="osobne wyniki przed i po tej dacie (trening/test)")
     p.add_argument("--out", help="zapisz listę transakcji do CSV")
     p.set_defaults(func=cmd_backtest)
+
+    p = sub.add_parser("insiders", help="świeże zakupy insiderów na całym rynku USA")
+    p.add_argument("--days", type=int, help="ile dni wstecz (domyślnie insiders.lookback_days)")
+    p.add_argument("--details", action="store_true", help="pokaż spółkę i nazwiska insiderów")
+    p.add_argument("--alert", action="store_true", help="wyślij na Telegram")
+    p.set_defaults(func=cmd_insiders)
+
+    p = sub.add_parser("insider-backtest", help="sprawdź sygnał insiderów na historii")
+    p.add_argument("--start", default="2021-12-01", help="od kiedy (RRRR-MM-DD)")
+    p.add_argument("--split", metavar="RRRR-MM-DD", help="osobne wyniki przed i po tej dacie")
+    p.add_argument("--out", help="zapisz wyniki do CSV")
+    p.set_defaults(func=cmd_insider_backtest)
 
     p = sub.add_parser("dashboard", help="uruchom dashboard (streamlit)")
     p.set_defaults(func=cmd_dashboard)

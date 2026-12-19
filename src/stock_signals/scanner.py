@@ -7,10 +7,10 @@ from dataclasses import dataclass
 import pandas as pd
 
 from stock_signals.config import Config
-from stock_signals.data.insiders import get_insider_summary
 from stock_signals.data.news import get_news, news_sentiment
 from stock_signals.data.prices import get_prices
 from stock_signals.indicators import add_indicators
+from stock_signals.insider_events import recent_events
 from stock_signals.market import describe_regime, regime_series
 from stock_signals.scoring import Analysis, decide, score_series
 from stock_signals.signals import RULES, compute_signals, describe
@@ -52,7 +52,7 @@ def prepare(cfg: Config, ticker: str, regime: pd.Series | None, period: str | No
     return Prepared(ticker, df, sig, score)
 
 
-def _add_events(cfg: Config, a: Analysis, weights: dict) -> None:
+def _add_events(cfg: Config, a: Analysis, weights: dict, insider_events: pd.DataFrame | None = None) -> None:
     ev = cfg.settings.get("events", {})
     news = get_news(a.ticker, ev.get("news_lookback_days", 3), cfg.env.get("FINNHUB_API_KEY", ""))
     a.news = [n.title for n in news[:5]]
@@ -63,17 +63,19 @@ def _add_events(cfg: Config, a: Analysis, weights: dict) -> None:
         (a.bull if sent > 0 else a.bear).append(
             f"Wydźwięk newsów {sent:+.2f} ({scored} z {len(news)} nagłówków z wydźwiękiem)")
 
-    # Liczy się tylko przewaga zakupów nad sprzedażą: jeden duży zakup przy masowej
-    # sprzedaży przez zarząd to sygnał mieszany, nie byczy.
-    ins = get_insider_summary(a.ticker, ev.get("insider_lookback_days", 90))
-    if (ins and ins.buy_value >= ev.get("insider_min_value", 100000) and ins.net_value > 0
-            and weights.get("insider_buying")):
-        a.score += weights["insider_buying"]
-        a.bull.append(f"Insiderzy kupują per saldo: zakupy {ins.buys} × ${ins.buy_value:,.0f}, "
-                      f"sprzedaże {ins.sells} × ${ins.sell_value:,.0f}")
+    # Zdarzenie insiderskie (OpenInsider): cluster buy albo zakup CEO/CFO – jedyny sygnał,
+    # który w backteście bił losowe wejście (patrz insider_backtest).
+    if insider_events is not None and weights.get("insider_buying"):
+        mine = insider_events[insider_events["ticker"] == a.ticker]
+        if not mine.empty:
+            ev = mine.iloc[-1]
+            who = "CEO/CFO/prezes" if ev["officer"] else f"{ev['n_insiders']} insiderów"
+            a.score += weights["insider_buying"]
+            a.bull.append(f"Insiderzy kupili za ${ev['total_value']:,.0f} ({who}, raport {ev['event_date'].date()})")
 
 
-def analyze(cfg: Config, ticker: str, regime: pd.Series | None, with_events: bool = True) -> tuple[Analysis, Prepared] | None:
+def analyze(cfg: Config, ticker: str, regime: pd.Series | None, with_events: bool = True,
+            insider_events: pd.DataFrame | None = None) -> tuple[Analysis, Prepared] | None:
     p = prepare(cfg, ticker, regime)
     if p is None:
         return None
@@ -92,15 +94,21 @@ def analyze(cfg: Config, ticker: str, regime: pd.Series | None, with_events: boo
 
     weights = cfg.settings.get("weights", {})
     if with_events and cfg.settings.get("events", {}).get("enabled", True):
-        _add_events(cfg, a, weights)
+        _add_events(cfg, a, weights, insider_events)
     return decide(a, cfg.settings), p
 
 
 def scan(cfg: Config, tickers: list[str] | None = None, with_events: bool = True) -> list[Analysis]:
     regime = load_regime(cfg)
+    insider_events = None
+    if with_events and cfg.settings.get("events", {}).get("enabled", True):
+        try:
+            insider_events = recent_events(cfg)
+        except Exception as exc:
+            log.warning("Insiderzy (OpenInsider) niedostępni: %s", exc)
     results: list[Analysis] = []
     for t in tickers or cfg.tickers:
-        out = analyze(cfg, t, regime, with_events)
+        out = analyze(cfg, t, regime, with_events, insider_events)
         if out:
             results.append(out[0])
     return sorted(results, key=lambda a: abs(a.score), reverse=True)
