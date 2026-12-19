@@ -1,0 +1,55 @@
+# Ustawienia skanera. Wszystko tu można zmieniać bez dotykania kodu.
+
+data:
+  period: 2y          # ile historii pobrać (min. ~1y, bo SMA200)
+  interval: 1d        # świece dzienne = swing trading
+  cache_hours: 12     # jak długo trzymać pobrane dane w data/cache
+
+indicators:
+  sma_fast: 50
+  sma_slow: 200
+  ema_short: 20
+  rsi_period: 14
+  atr_period: 14
+  breakout_lookback: 20
+  volume_avg: 20
+
+# Wagi sygnałów. Wynik = suma(waga * kierunek), kierunek: +1 byczy, -1 niedźwiedzi.
+weights:
+  trend: 1.5
+  macd_cross: 1.0
+  rsi_reversal: 1.0
+  breakout: 1.5
+  volume_spike: 0.5
+  market_regime: 1.0
+  news_sentiment: 0.75   # tylko przy bieżącym skanie (brak historii do backtestu)
+  insider_buying: 1.0    # tylko przy bieżącym skanie
+
+thresholds:
+  min_score: 2.5              # od ilu punktów pokazać propozycję
+  volume_spike_ratio: 2.5     # wolumen > 2.5x średniej
+  breakout_volume_ratio: 1.5  # wybicie liczy się tylko przy wolumenie > 1.5x
+  macd_cross_lookback: 3      # przecięcie MACD w ostatnich N sesjach
+  rsi_oversold: 30
+  rsi_overbought: 70
+  vix_calm: 20
+  vix_fear: 30
+
+risk:
+  account_size: 10000         # w walucie konta, do wyliczenia wielkości pozycji
+  risk_per_trade_pct: 1.0     # ile % konta ryzykujesz na jednym zagraniu
+  atr_stop_mult: 2.0          # stop loss = 2 x ATR od wejścia
+  reward_risk: 2.0            # take profit = 2 x odległość stopu
+  horizon_days_long: 10
+  horizon_days_short: 5       # short = CFD w XTB, krótszy horyzont przez koszt finansowania
+
+costs:                        # używane w backteście
+  spread_bps: 5               # koszt na stronę transakcji (0.05%)
+  short_financing_bps_per_day: 2   # przybliżony swap CFD za noc, sprawdź tabelę XTB
+
+events:
+  enabled: true
+  news_lookback_days: 3
+  news_min_scored: 3          # min. nagłówków z wydźwiękiem, żeby sentyment się liczył
+  insider_lookback_days: 90
+  insider_min_value: 100000   # min. łączna wartość zakupów insiderów w USD

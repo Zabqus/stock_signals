@@ -1,0 +1,10 @@
+# Lista instrumentów do skanowania (tickery w formacie Yahoo Finance).
+# Grupy są tylko dla porządku – skaner bierze wszystko.
+
+benchmark: SPY          # filtr kondycji rynku (trend S&P 500)
+volatility_index: ^VIX  # filtr strachu
+
+tickers:
+  us_tech: [AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA, AMD, AVGO, NFLX, PLTR]
+  us_other: [JPM, XOM, LLY, COST, UNH, BA]
+  etf_world: [SPY, QQQ, IWM, EWG, EWJ, EEM, GLD, TLT]
