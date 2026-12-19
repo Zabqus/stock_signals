@@ -75,6 +75,37 @@ Sygnały techniczne z tabeli wyżej **nie biły** losowego wejścia (`backtest -
 Na początku `scan`, `insiders`, w alertach i na dashboardzie: prawdopodobieństwa decyzji Fed
 na dwóch najbliższych posiedzeniach z rynków predykcyjnych Polymarket. Tylko kontekst, bez punktów.
 
+## Homelab 24/7 (Docker / Dockge)
+
+Stack z dwóch kontenerów ([compose.yaml](compose.yaml)):
+- **scheduler**: `python -m stock_signals daemon`, czyli skan listy i sprawdzanie insiderów o godzinach
+  z sekcji `daemon` w [settings.yaml](config/settings.yaml) (czas Nowego Jorku, pon–pt).
+  Telegram dostaje tylko **nowe** propozycje (powtórki są pomijane, baza `data/signals.db`).
+- **dashboard**: Streamlit na porcie 8501. **Bez logowania, więc tylko w sieci domowej**
+  (z zewnątrz przez VPN, np. Tailscale/WireGuard, a nie przekierowanie portu).
+
+Domyślny harmonogram (czas NY → Polska): insiderzy 8:00, 12:00, 16:45, 20:00 (→ 14:00, 18:00, 22:45, 2:00),
+skan listy 16:45 (→ 22:45, po zamknięciu sesji).
+
+Wdrożenie (Dockge trzyma stacki w `/opt/stacks`):
+
+```bash
+cd /opt/stacks
+git clone https://github.com/Zabqus/stock_signals.git stock-signals
+cd stock-signals
+cp .env.example .env && nano .env      # token i chat ID bota Telegram
+```
+
+W Dockge: menu → „Scan Stacks Folder”, otwórz stack `stock-signals` → **Start** (pierwszy raz zbuduje obraz).
+Albo z konsoli: `docker compose up -d --build`. Logi: `docker logs -f stock-signals-scheduler`.
+
+- Konfiguracja: `config/` jest podpięty do kontenera, zmiany w `settings.yaml` / `watchlist.yaml`
+  działają po restarcie stacka, bez przebudowy.
+- Aktualizacja kodu: `git pull` i `docker compose up -d --build` (samo „Update” w Dockge nie przebuduje obrazu).
+- Pierwszy alert po starcie zawiera wszystkie bieżące propozycje (dla aplikacji wszystkie są jeszcze „nowe”), kolejne już tylko nowe.
+- Healthcheck: kontener jest „unhealthy”, jeśli pętla harmonogramu stoi dłużej niż 30 min.
+- Do testu od razu: `docker compose run --rm scheduler python -m stock_signals daemon --now`.
+
 ## Struktura
 
 ```
@@ -90,9 +121,11 @@ src/stock_signals/
   insider_events.py  zakupy → zdarzenia (cluster / CEO)
   insider_scan.py    świeże zdarzenia z całego rynku + poziomy ryzyka
   insider_backtest.py  event study zdarzeń insiderskich
-  storage.py       historia propozycji w data/signals.db
+  storage.py       historia propozycji i wysłanych alertów (data/signals.db)
+  daemon.py        tryb 24/7: harmonogram + alerty o nowych sygnałach
   alerts/telegram.py
-dashboard/app.py   Streamlit: skaner, wykres, backtest
+dashboard/app.py   Streamlit: skaner, insiderzy, wykres, backtest
+Dockerfile, compose.yaml   kontenery pod Dockge
 .claude/skills/    alphaear-news (skill dla Claude Code)
 ```
 
@@ -109,5 +142,5 @@ ma własny moduł `data/polymarket.py`, filtrowany do decyzji Fed.
 
 1. Uruchomić skan i backtest na prawdziwych danych, dostroić wagi/progi.
 2. Lepszy sentyment (FinBERT), Form 4 prosto z SEC EDGAR.
-3. Harmonogram: Harmonogram zadań Windows → `scan --alert` codziennie po zamknięciu sesji USA (22:15).
+3. ~~Harmonogram~~: gotowe – tryb `daemon` w kontenerze (sekcja Homelab).
 4. Płatne źródła (options flow, dark pool, short interest), jeśli backtest pokaże sens.
