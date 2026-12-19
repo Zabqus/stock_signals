@@ -7,6 +7,7 @@
   python -m stock_signals insiders          # świeże zakupy insiderów na całym rynku USA
   python -m stock_signals insider-backtest  # historyczna skuteczność sygnału insiderów
   python -m stock_signals dashboard         # dashboard w przeglądarce (streamlit)
+  python -m stock_signals daemon            # tryb ciągły 24/7 (harmonogram + alerty)
 """
 from __future__ import annotations
 
@@ -28,7 +29,7 @@ def cmd_scan(args: argparse.Namespace) -> None:
     from stock_signals.alerts import telegram
     from stock_signals.scanner import scan
 
-    cfg = load_config()
+    cfg = _fresh(load_config(), args)
     macro = _print_macro(not args.no_events)
     results = scan(cfg, args.tickers, with_events=not args.no_events)
     picks = [a for a in results if a.is_signal]
@@ -72,7 +73,7 @@ def cmd_insiders(args: argparse.Namespace) -> None:
     from stock_signals.alerts import telegram
     from stock_signals.insider_scan import insider_ideas
 
-    cfg = load_config()
+    cfg = _fresh(load_config(), args)
     macro = _print_macro()
     ideas = insider_ideas(cfg, args.days)
     active = [a for a in ideas if a.is_signal]
@@ -133,6 +134,20 @@ def cmd_backtest(args: argparse.Namespace) -> None:
     print("\nWyniki historyczne nie gwarantują przyszłych. Koszty są przybliżone.")
 
 
+def cmd_daemon(args: argparse.Namespace) -> None:
+    from stock_signals.daemon import run_forever
+
+    logging.getLogger().setLevel(logging.INFO)
+    logging.getLogger("yfinance").setLevel(logging.CRITICAL)
+    run_forever(run_now=args.now)
+
+
+def _fresh(cfg, args: argparse.Namespace):
+    if getattr(args, "fresh", False):
+        cfg.settings.setdefault("data", {})["cache_hours"] = 0
+    return cfg
+
+
 def cmd_dashboard(_: argparse.Namespace) -> None:
     app = Path(__file__).resolve().parents[2] / "dashboard" / "app.py"
     sys.exit(subprocess.call([sys.executable, "-m", "streamlit", "run", str(app)]))
@@ -147,6 +162,7 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("-t", "--tickers", nargs="+", type=str.upper)
     p.add_argument("--no-events", action="store_true", help="bez newsów i insiderów (szybciej)")
     p.add_argument("--alert", action="store_true", help="wyślij propozycje na Telegram")
+    p.add_argument("--fresh", action="store_true", help="pobierz dane na nowo, z pominięciem cache")
     p.set_defaults(func=cmd_scan)
 
     p = sub.add_parser("backtest", help="sprawdź sygnały na historii")
@@ -160,7 +176,12 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--days", type=int, help="ile dni wstecz (domyślnie insiders.lookback_days)")
     p.add_argument("--details", action="store_true", help="pokaż spółkę i nazwiska insiderów")
     p.add_argument("--alert", action="store_true", help="wyślij na Telegram")
+    p.add_argument("--fresh", action="store_true", help="pobierz dane na nowo, z pominięciem cache")
     p.set_defaults(func=cmd_insiders)
+
+    p = sub.add_parser("daemon", help="tryb ciągły: harmonogram skanów + alerty (np. w kontenerze)")
+    p.add_argument("--now", action="store_true", help="od razu wykonaj wszystkie zadania raz")
+    p.set_defaults(func=cmd_daemon)
 
     p = sub.add_parser("insider-backtest", help="sprawdź sygnał insiderów na historii")
     p.add_argument("--start", default="2021-12-01", help="od kiedy (RRRR-MM-DD)")

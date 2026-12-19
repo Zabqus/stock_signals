@@ -74,7 +74,8 @@ def recent_events(cfg: Config, days: int | None = None) -> pd.DataFrame:
     days = days or int(ins.get("lookback_days", 30))
     rules = EventRules.from_settings(cfg.settings)
     # zakupy z okna przed początkiem okresu też się liczą do „skupiska”
-    purchases = get_purchases(date.today() - timedelta(days=days + rules.window_days))
+    purchases = get_purchases(date.today() - timedelta(days=days + rules.window_days),
+                              cache_hours=cfg.get("data", "cache_hours", 12))
     events = build_events(purchases, rules)
     cutoff = pd.Timestamp(date.today() - timedelta(days=days))
     return events[events["event_date"] >= cutoff].reset_index(drop=True)

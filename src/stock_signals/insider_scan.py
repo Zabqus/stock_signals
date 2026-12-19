@@ -37,7 +37,7 @@ def insider_ideas(cfg: Config, days: int | None = None) -> list[Analysis]:
         row = p.df.iloc[-1]
         dollar_vol = float((p.df["close"] * p.df["volume"]).tail(20).mean())
         if dollar_vol < min_dollar_vol:
-            log.info("%s: za mała płynność (%.1f mln USD/dzień)", ev.ticker, dollar_vol / 1e6)
+            log.debug("%s: za mała płynność (%.1f mln USD/dzień)", ev.ticker, dollar_vol / 1e6)
             continue
 
         entry_px = p.df.loc[p.df.index > ev.event_date, "open"]
@@ -50,6 +50,7 @@ def insider_ideas(cfg: Config, days: int | None = None) -> list[Analysis]:
             bull=[f"Insiderzy kupili za ${ev.total_value:,.0f} ({who}, raport {ev.event_date.date()})",
                   f"Od raportu: {sessions_since} sesji, kurs {since:+.1%}"],
             news=[ev.company, ev.insiders],
+            tag=f"insider:{ev.ticker}:{ev.event_date.date()}",
         )
         expired = sessions_since >= horizon
         if expired:  # pokazujemy, ale to już nie jest propozycja

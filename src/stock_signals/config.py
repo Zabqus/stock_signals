@@ -9,7 +9,8 @@ from typing import Any
 import yaml
 from dotenv import load_dotenv
 
-ROOT = Path(__file__).resolve().parents[2]
+# STOCK_SIGNALS_HOME pozwala wskazać katalog z config/ i data/ (np. /app w kontenerze)
+ROOT = Path(os.getenv("STOCK_SIGNALS_HOME") or Path(__file__).resolve().parents[2])
 CONFIG_DIR = ROOT / "config"
 DATA_DIR = ROOT / "data"
 

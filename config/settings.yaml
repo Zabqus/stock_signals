@@ -63,3 +63,13 @@ insiders:
   min_dollar_volume: 10000000 # min. średni obrót dzienny (USD) – żeby dało się handlować
   lookback_days: 30           # skaner pokazuje zdarzenia z tylu ostatnich dni
   horizon_days: 20            # tyle sesji trzymania testowało insider-backtest
+
+# Tryb ciągły (python -m stock_signals daemon, np. w kontenerze 24/7)
+daemon:
+  timezone: America/New_York  # godziny niżej to czas giełdy w Nowym Jorku
+  weekdays_only: true
+  scan_times: ["16:45"]       # po zamknięciu sesji (22:45 w Polsce)
+  insider_times: ["08:00", "12:00", "16:45", "20:00"]  # raporty Form 4 spływają przez cały dzień
+  fresh_cache_hours: 0.25     # w trybie ciągłym dane pobierane prawie zawsze na świeżo
+  alerts: true                # Telegram tylko o NOWYCH propozycjach (bez powtórek)
+  startup_message: true       # wiadomość na Telegram po starcie kontenera
