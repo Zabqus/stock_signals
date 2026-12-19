@@ -106,6 +106,17 @@ Albo z konsoli: `docker compose up -d --build`. Logi: `docker logs -f stock-sign
 - Healthcheck: kontener jest „unhealthy”, jeśli pętla harmonogramu stoi dłużej niż 30 min.
 - Do testu od razu: `docker compose run --rm scheduler python -m stock_signals daemon --now`.
 
+## Sprawdzanie commitów (GitHub Actions)
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) uruchamia się po każdym pushu i pull requeście:
+1. import każdego modułu z repo (łapie pliki pominięte przez `.gitignore`), kompilacja dashboardu, wczytanie konfiguracji,
+2. testy (`pytest`),
+3. blokada sekretów: `.env` w repo albo token bota Telegram w kodzie,
+4. poprawność `compose.yaml`, build obrazu Dockera i próbny start.
+
+Wynik: znaczek ✓/✗ przy commicie na GitHubie i zakładka **Actions**. Przed `git pull` na homelabie
+warto sprawdzić, czy ostatni commit jest zielony.
+
 ## Struktura
 
 ```
@@ -126,6 +137,7 @@ src/stock_signals/
   alerts/telegram.py
 dashboard/app.py   Streamlit: skaner, insiderzy, wykres, backtest
 Dockerfile, compose.yaml   kontenery pod Dockge
+.github/workflows/ci.yml   sprawdzanie commitów
 .claude/skills/    alphaear-news (skill dla Claude Code)
 ```
 
