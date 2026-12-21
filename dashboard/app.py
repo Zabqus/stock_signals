@@ -15,6 +15,7 @@ from stock_signals.backtest import run_backtest, summarize
 from stock_signals.config import load_config
 from stock_signals.data.polymarket import fed_outlook
 from stock_signals.insider_scan import insider_ideas
+from stock_signals.market_calendar import add_sessions, exit_date
 from stock_signals.scanner import load_regime, prepare, scan
 
 st.set_page_config(page_title="Stock signals", layout="wide")
@@ -59,28 +60,81 @@ tab_scan, tab_ins, tab_chart, tab_bt = st.tabs(["Skaner", "Insiderzy", "Wykres",
 
 results = cached_scan(tuple(tickers), with_events) if tickers else []
 
+def reasons(a) -> str:
+    return " · ".join([f"＋ {r}" for r in a.bull] + [f"－ {r}" for r in a.bear])
+
+
+PRICE = st.column_config.NumberColumn(format="%.2f")
+PCT = st.column_config.NumberColumn(format="%.1f%%")
+DATE = st.column_config.DateColumn(format="DD.MM.YYYY")
+SCORE = st.column_config.NumberColumn(format="%+.2f")
+
 with tab_scan:
     picks = [a for a in results if a.is_signal]
-    c1, c2, c3 = st.columns(3)
+    rest = [a for a in results if not a.is_signal]
+    min_score = float(cfg.get("thresholds", "min_score", 2.5))
+
+    c1, c2, c3, c4 = st.columns(4)
     c1.metric("Przeskanowane", len(results))
-    c2.metric("LONG", sum(a.side == "LONG" for a in picks))
-    c3.metric("SHORT", sum(a.side == "SHORT" for a in picks))
+    c2.metric("🟢 LONG", sum(a.side == "LONG" for a in picks))
+    c3.metric("🔴 SHORT", sum(a.side == "SHORT" for a in picks))
+    if results:
+        last = max(a.date for a in results)
+        c4.metric("Dane z sesji", f"{last:%d.%m}", help=f"{last:%d.%m.%Y}. Nowa sesja pojawia się po zamknięciu giełdy w USA (ok. 22:00 czasu polskiego).")
 
-    st.dataframe(pd.DataFrame([{
-        "ticker": a.ticker, "strona": a.side, "wynik": round(a.score, 2), "zamknięcie": round(a.close, 2),
-        "wejście": a.entry and round(a.entry, 2), "SL": a.stop and round(a.stop, 2),
-        "TP": a.take_profit and round(a.take_profit, 2), "szt.": a.qty, "RSI": round(a.rsi or 0),
-        "wolumen x": round(a.vol_ratio or 0, 1), "data": a.date.date(),
-    } for a in results]), use_container_width=True, hide_index=True)
+    st.subheader("Propozycje")
+    st.caption(f"Propozycja pojawia się przy wyniku ≥ +{min_score:g} (LONG) lub ≤ −{min_score:g} (SHORT). "
+               "Wejście na pierwszej sesji po sygnale, wyjście przy SL, TP albo na zamknięciu w dniu „wyjście do”. "
+               "LONG zarabia na wzroście (SL pod ceną), SHORT na spadku (SL nad ceną).")
+    if picks:
+        st.dataframe(pd.DataFrame([{
+            "strona": ("🟢 LONG" if a.side == "LONG" else "🔴 SHORT"),
+            "ticker": a.ticker,
+            "wynik": a.score,
+            "cena": a.entry,
+            "SL": a.stop,
+            "TP": a.take_profit,
+            "ryzyko do SL": abs(a.stop / a.entry - 1) * 100,
+            "zysk do TP": abs(a.take_profit / a.entry - 1) * 100 if a.take_profit else None,
+            "szt.": a.qty,
+            "ryzyko $": a.risk_amount,
+            "wejście": add_sessions(a.date, 1),
+            "wyjście do": exit_date(a.date, a.horizon_days),
+            "uzasadnienie": reasons(a),
+        } for a in picks]), width="stretch", hide_index=True, column_config={
+            "wynik": SCORE, "cena": PRICE, "SL": PRICE, "TP": PRICE,
+            "ryzyko do SL": PCT, "zysk do TP": PCT,
+            "ryzyko $": st.column_config.NumberColumn(format="%.0f"),
+            "wejście": DATE, "wyjście do": DATE,
+            "uzasadnienie": st.column_config.TextColumn(width="large"),
+        })
+    else:
+        st.info("Brak propozycji powyżej progu.")
 
-    for a in picks:
-        with st.expander(f"{'🟢' if a.side == 'LONG' else '🔴'} {a.side} {a.ticker}  ({a.score:+.1f})"):
-            for r in a.bull:
-                st.markdown(f"➕ {r}")
-            for r in a.bear:
-                st.markdown(f"➖ {r}")
-            if a.news:
-                st.markdown("**Newsy:**")
+    st.subheader("Pozostałe spółki")
+    st.caption("Bez propozycji. „Do progu” = ile punktów brakuje do propozycji LONG/SHORT.")
+    if rest:
+        st.dataframe(pd.DataFrame([{
+            "ticker": a.ticker,
+            "wynik": a.score,
+            "do progu": max(min_score - abs(a.score), 0),
+            "kierunek": "↑" if a.score > 0 else ("↓" if a.score < 0 else "·"),
+            "zamknięcie": a.close,
+            "RSI": a.rsi,
+            "wolumen x": a.vol_ratio,
+            "sygnały": reasons(a),
+        } for a in rest]), width="stretch", hide_index=True, column_config={
+            "wynik": SCORE, "do progu": st.column_config.NumberColumn(format="%.2f"),
+            "zamknięcie": PRICE, "RSI": st.column_config.NumberColumn(format="%.0f"),
+            "wolumen x": st.column_config.NumberColumn(format="%.1fx"),
+            "sygnały": st.column_config.TextColumn(width="large"),
+        })
+
+    news_picks = [a for a in picks if a.news]
+    if news_picks:
+        st.subheader("Newsy przy propozycjach")
+        for a in news_picks:
+            with st.expander(f"{a.ticker}: {len(a.news)} nagłówków"):
                 for n in a.news:
                     st.markdown(f"- {n}")
 
@@ -93,7 +147,7 @@ with tab_ins:
         "ticker": a.ticker, "spółka": a.news[0] if a.news else "", "aktywne": a.is_signal,
         "zamknięcie": round(a.close, 2), "SL": a.stop and round(a.stop, 2), "szt.": a.qty,
         "zostało sesji": a.horizon_days, "zakup": a.bull[0] if a.bull else "", "od raportu": a.bull[1] if len(a.bull) > 1 else "",
-    } for a in ideas]), use_container_width=True, hide_index=True)
+    } for a in ideas]), width="stretch", hide_index=True)
     for a in ideas:
         if a.news:
             with st.expander(f"{a.ticker} – kto kupował"):
@@ -118,7 +172,7 @@ with tab_chart:
             fig.add_trace(go.Bar(x=df.index, y=df.volume, name="Wolumen"), row=2, col=1)
             fig.add_trace(go.Scatter(x=df.index, y=score.reindex(df.index), name="Wynik", fill="tozeroy"), row=3, col=1)
             fig.update_layout(height=750, xaxis_rangeslider_visible=False, margin=dict(t=20, b=20))
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
 
 with tab_bt:
     st.write("Sygnały cenowe na historii (bez newsów i insiderów). Koszty z config/settings.yaml.")
@@ -128,8 +182,8 @@ with tab_bt:
         if trades.empty:
             st.info("Brak transakcji.")
         else:
-            st.dataframe(summarize(trades, "2024-07-01"), use_container_width=True)
+            st.dataframe(summarize(trades, "2024-07-01"), width="stretch")
             st.caption("'losowe' = wejście co drugą sesję z tym samym SL/TP i kosztami – punkt odniesienia.")
             signal_trades = trades[trades.strategy == "sygnały"].drop(columns="strategy")
             st.dataframe(signal_trades.sort_values("entry_date", ascending=False),
-                         use_container_width=True, hide_index=True)
+                         width="stretch", hide_index=True)

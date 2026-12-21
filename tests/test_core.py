@@ -61,3 +61,10 @@ def test_simulate_long_hits_take_profit():
     trades = simulate("X", df, score, SETTINGS)
     assert len(trades) == 1
     assert trades[0].side == "LONG" and trades[0].ret_pct > 0
+
+
+def test_nyse_sessions_skip_christmas_and_weekend():
+    from stock_signals.market_calendar import add_sessions, exit_date
+    assert add_sessions("2026-12-18", 1) == pd.Timestamp("2026-12-21")   # piątek → poniedziałek
+    assert exit_date("2026-12-18", 5) == pd.Timestamp("2026-12-28")      # 21, 22, 23, 24, (25 święto), 28
+    assert add_sessions("2027-03-25", 1) == pd.Timestamp("2027-03-29")   # Wielki Piątek 26.03.2027
