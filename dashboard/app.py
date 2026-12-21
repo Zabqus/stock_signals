@@ -11,6 +11,7 @@ import plotly.graph_objects as go
 import streamlit as st
 from plotly.subplots import make_subplots
 
+from stock_signals import paper
 from stock_signals.backtest import run_backtest, summarize
 from stock_signals.config import load_config
 from stock_signals.data.polymarket import fed_outlook
@@ -56,7 +57,7 @@ with st.sidebar:
 for line in cached_fed():
     st.info(line)
 
-tab_scan, tab_ins, tab_chart, tab_bt = st.tabs(["Skaner", "Insiderzy", "Wykres", "Backtest"])
+tab_scan, tab_ins, tab_res, tab_chart, tab_bt = st.tabs(["Skaner", "Insiderzy", "Wyniki", "Wykres", "Backtest"])
 
 results = cached_scan(tuple(tickers), with_events) if tickers else []
 
@@ -214,6 +215,63 @@ with tab_ins:
     with st.expander("Kto kupował (nazwiska i funkcje)"):
         for a in ideas:
             st.markdown(f"**{a.ticker}** – {a.extra.get('insiders', '')}")
+
+with tab_res:
+    st.write("Paper trading: każda propozycja otwiera wirtualną pozycję, rozliczaną na prawdziwych notowaniach "
+             "według zasad z backtestu (wejście na otwarciu sesji po sygnale, SL/TP na świecach dziennych, "
+             "wyjście w dniu „wyjście do”, spread i swap CFD dla shortów). To test na danych, których nie było "
+             "w backteście.")
+    if st.button("Rozlicz teraz"):
+        with st.spinner("Rozliczam pozycje…"):
+            n = len(paper.update_trades(cfg))
+        st.success(f"Zamknięte w tym przebiegu: {n}")
+    trades = paper.load_trades()
+    if trades.empty:
+        st.info("Brak pozycji. Powstaną z kolejnych propozycji skanera i insiderów (tryb daemon robi to sam).")
+    else:
+        closed = trades[trades.status == "closed"]
+        live = trades[trades.status != "closed"].copy()
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Otwarte / oczekujące", len(live))
+        c2.metric("Zamknięte", len(closed))
+        c3.metric("Trafność", f"{100 * (closed.ret_pct > 0).mean():.0f}%" if len(closed) else "–")
+        c4.metric("Śr. wynik", f"{closed.ret_pct.mean():+.2f}%" if len(closed) else "–")
+
+        stats = paper.summary(trades)
+        if not stats.empty:
+            st.subheader("Podsumowanie")
+            st.caption("„vs S&P 500” = wynik ponad rynek w tych samych dniach (dla shortów: o ile spółka była "
+                       "słabsza od rynku). Wiarygodne dopiero przy kilkudziesięciu zamkniętych pozycjach.")
+            table(stats.reset_index().rename(columns={"source": "źródło", "side": "strona"}), hide_index=True)
+
+        side_label = {"LONG": "🟢 LONG", "SHORT": "🔴 SHORT"}
+        if not live.empty:
+            st.subheader("Otwarte i oczekujące")
+            direction = live["side"].map({"LONG": 1}).fillna(-1)
+            live["teraz"] = direction * (live["last_price"] / live["entry_price"] - 1) * 100
+            table(pd.DataFrame({
+                "strona": live["side"].map(side_label), "ticker": live["ticker"], "źródło": live["source"],
+                "status": live["status"].map({"pending": "czeka na wejście", "open": "otwarta"}),
+                "wejście": pd.to_datetime(live["entry_date"]), "cena wejścia": live["entry_price"],
+                "SL": live["stop"], "TP": live["take_profit"], "kurs": live["last_price"],
+                "wynik teraz": live["teraz"], "wyjście do": pd.to_datetime(live["exit_by"]),
+            }), hide_index=True, column_config={
+                "wejście": DATE, "wyjście do": DATE, "cena wejścia": PRICE, "SL": PRICE, "TP": PRICE,
+                "kurs": PRICE, "wynik teraz": st.column_config.NumberColumn(format="%+.2f%%"),
+            })
+
+        if not closed.empty:
+            st.subheader("Zamknięte")
+            table(pd.DataFrame({
+                "strona": closed["side"].map(side_label), "ticker": closed["ticker"], "źródło": closed["source"],
+                "wejście": pd.to_datetime(closed["entry_date"]), "wyjście": pd.to_datetime(closed["exit_date"]),
+                "cena wejścia": closed["entry_price"], "cena wyjścia": closed["exit_price"],
+                "powód": closed["exit_reason"], "wynik": closed["ret_pct"], "S&P 500": closed["spy_ret_pct"],
+            }), hide_index=True, column_config={
+                "wejście": DATE, "wyjście": DATE, "cena wejścia": PRICE, "cena wyjścia": PRICE,
+                "wynik": st.column_config.NumberColumn(format="%+.2f%%"),
+                "S&P 500": st.column_config.NumberColumn(format="%+.2f%%"),
+            })
 
 with tab_chart:
     if tickers:

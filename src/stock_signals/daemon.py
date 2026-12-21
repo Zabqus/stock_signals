@@ -75,19 +75,37 @@ def _alert(cfg: Config, picks: list, title: str) -> None:
     storage.mark_sent(new)  # bez Telegrama też: po jego dodaniu nie zaleje Cię stara lista
 
 
+def _paper(cfg: Config) -> None:
+    """Rozlicza wirtualne pozycje i wysyła podsumowanie zamkniętych."""
+    from stock_signals import paper
+    from stock_signals.alerts import telegram
+
+    closed = paper.update_trades(_fresh_config(cfg))
+    for t in closed:
+        log.info("Paper: zamknięto %s %s %+.2f%% (%s)", t["side"], t["ticker"], t["ret_pct"], t["exit_reason"])
+    token, chat = cfg.env.get("TELEGRAM_BOT_TOKEN"), cfg.env.get("TELEGRAM_CHAT_ID")
+    if closed and cfg.get("daemon", "paper_alerts", True) and token and chat:
+        telegram.send(paper.format_closed(closed), token, chat)
+
+
 def job_scan(cfg: Config) -> None:
     from stock_signals import storage
     from stock_signals.scanner import scan
 
     results = scan(_fresh_config(cfg))
-    storage.save(results)
+    storage.save(results)          # propozycje → paper trading (paper.sync_scan_proposals)
     _alert(cfg, results, "Skan listy obserwowanych")
+    _paper(cfg)
 
 
 def job_insiders(cfg: Config) -> None:
+    from stock_signals import paper
     from stock_signals.insider_scan import insider_ideas
 
-    _alert(cfg, insider_ideas(_fresh_config(cfg)), "Zakupy insiderów")
+    ideas = insider_ideas(_fresh_config(cfg))
+    paper.open_trades(ideas, "insider")
+    _alert(cfg, ideas, "Zakupy insiderów")
+    _paper(cfg)
 
 
 def build_jobs(cfg: Config) -> list[Job]:

@@ -21,6 +21,7 @@ copy .env.example .env      # uzupełnij Telegram (opcjonalnie Finnhub)
 .venv\Scripts\python -m stock_signals backtest --split 2024-07-01
 .venv\Scripts\python -m stock_signals insiders --details      # zakupy insiderów, cały rynek USA
 .venv\Scripts\python -m stock_signals insider-backtest --split 2024-07-01
+.venv\Scripts\python -m stock_signals paper                # wyniki paper trading
 .venv\Scripts\python -m stock_signals dashboard        # http://localhost:8501
 .venv\Scripts\python -m pytest
 ```
@@ -74,6 +75,22 @@ Sygnały techniczne z tabeli wyżej **nie biły** losowego wejścia (`backtest -
 
 Na początku `scan`, `insiders`, w alertach i na dashboardzie: prawdopodobieństwa decyzji Fed
 na dwóch najbliższych posiedzeniach z rynków predykcyjnych Polymarket. Tylko kontekst, bez punktów.
+
+## Paper trading (wyniki na żywo)
+
+Każda propozycja skanera i każde zdarzenie insiderskie otwiera wirtualną pozycję, rozliczaną na
+rzeczywistych notowaniach według zasad backtestu: wejście na otwarciu pierwszej sesji po sygnale,
+SL/TP sprawdzane na świecach dziennych (przy jednoczesnym dotknięciu liczy się SL), wyjście na
+zamknięciu ostatniej sesji okna, spread oraz swap CFD dla shortów. Niedokończona sesja jest pomijana.
+
+- skaner: jedna otwarta pozycja na spółkę i kierunek (sygnał trwający kilka sesji nie mnoży pozycji),
+- insiderzy: jedna pozycja na zdarzenie, bez TP, wyjście po 20 sesjach od raportu,
+- wynik porównywany z S&P 500 w tych samych dniach.
+
+Pozycje są w `data/signals.db` (tabela `paper_trades`). Tryb `daemon` rozlicza je po każdym zadaniu
+i wysyła na Telegram podsumowanie zamkniętych (`daemon.paper_alerts`). Podgląd: zakładka **Wyniki**
+w dashboardzie albo `python -m stock_signals paper`. Wnioski mają sens dopiero przy kilkudziesięciu
+zamkniętych pozycjach.
 
 ## Uruchomienie w kontenerach
 
@@ -140,9 +157,11 @@ src/stock_signals/
   insider_scan.py    świeże zdarzenia z całego rynku + poziomy ryzyka
   insider_backtest.py  event study zdarzeń insiderskich
   storage.py       historia propozycji i wysłanych alertów (data/signals.db)
+  paper.py         paper trading: wirtualne pozycje i ich rozliczanie
+  market_calendar.py  kalendarz sesji NYSE
   daemon.py        tryb ciągły: harmonogram i alerty o nowych sygnałach
   alerts/telegram.py
-dashboard/app.py   Streamlit: skaner, insiderzy, wykres, backtest
+dashboard/app.py   Streamlit: skaner, insiderzy, wyniki, wykres, backtest
 Dockerfile, compose.yaml   obraz i uruchomienie w kontenerach
 .github/workflows/ci.yml   ciągła integracja i publikacja obrazu
 ```

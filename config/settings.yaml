@@ -73,3 +73,4 @@ daemon:
   fresh_cache_hours: 0.25     # w trybie ciągłym dane pobierane prawie zawsze na świeżo
   alerts: true                # Telegram tylko o NOWYCH propozycjach (bez powtórek)
   startup_message: true       # wiadomość na Telegram po starcie kontenera
+  paper_alerts: true          # Telegram: podsumowanie zamkniętych pozycji paper trading

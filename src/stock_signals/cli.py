@@ -7,6 +7,7 @@
   python -m stock_signals insiders          # świeże zakupy insiderów na całym rynku USA
   python -m stock_signals insider-backtest  # historyczna skuteczność sygnału insiderów
   python -m stock_signals dashboard         # dashboard w przeglądarce (streamlit)
+  python -m stock_signals paper             # wyniki paper trading (wirtualne pozycje)
   python -m stock_signals daemon            # tryb ciągły 24/7 (harmonogram + alerty)
 """
 from __future__ import annotations
@@ -77,6 +78,8 @@ def cmd_insiders(args: argparse.Namespace) -> None:
     macro = _print_macro()
     ideas = insider_ideas(cfg, args.days)
     active = [a for a in ideas if a.is_signal]
+    from stock_signals import paper
+    paper.open_trades(ideas, "insider")
     print(f"=== Zakupy insiderów (ostatnie {args.days or cfg.get('insiders', 'lookback_days', 30)} dni,"
           f" płynne spółki): {len(ideas)}, w oknie trzymania: {len(active)} ===\n")
     for a in ideas:
@@ -134,6 +137,31 @@ def cmd_backtest(args: argparse.Namespace) -> None:
     print("\nWyniki historyczne nie gwarantują przyszłych. Koszty są przybliżone.")
 
 
+def cmd_paper(args: argparse.Namespace) -> None:
+    from stock_signals import paper
+
+    cfg = _fresh(load_config(), args)
+    closed = paper.update_trades(cfg)
+    trades = paper.load_trades()
+    pd.set_option("display.width", 250)
+    if trades.empty:
+        print("Brak pozycji paper trading. Powstają z propozycji komend scan i insiders (albo z trybu daemon).")
+        return
+    if closed:
+        print(f"Zamknięte w tym przebiegu: {len(closed)}")
+    stats = paper.summary(trades)
+    print("=== Wyniki zamkniętych pozycji ===")
+    print(stats.to_string() if not stats.empty else "Jeszcze żadna pozycja się nie zamknęła.")
+    live = trades[trades.status != "closed"].copy()
+    if not live.empty:
+        direction = live["side"].map({"LONG": 1}).fillna(-1)
+        live["wynik_teraz_%"] = (direction * (live["last_price"] / live["entry_price"] - 1) * 100).round(2)
+        print(f"\n=== Otwarte / oczekujące ({len(live)}) ===")
+        print(live[["source", "ticker", "side", "status", "entry_date", "entry_price", "stop", "take_profit",
+                    "exit_by", "last_price", "wynik_teraz_%"]].to_string(index=False))
+    print("\nPaper trading: wirtualne pozycje, rozliczane jak w backteście (świece dzienne, koszty przybliżone).")
+
+
 def cmd_daemon(args: argparse.Namespace) -> None:
     from stock_signals.daemon import run_forever
 
@@ -178,6 +206,10 @@ def main(argv: list[str] | None = None) -> None:
     p.add_argument("--alert", action="store_true", help="wyślij na Telegram")
     p.add_argument("--fresh", action="store_true", help="pobierz dane na nowo, z pominięciem cache")
     p.set_defaults(func=cmd_insiders)
+
+    p = sub.add_parser("paper", help="wyniki paper trading: rozlicz i pokaż wirtualne pozycje")
+    p.add_argument("--fresh", action="store_true", help="pobierz notowania na nowo, z pominięciem cache")
+    p.set_defaults(func=cmd_paper)
 
     p = sub.add_parser("daemon", help="tryb ciągły: harmonogram skanów + alerty (np. w kontenerze)")
     p.add_argument("--now", action="store_true", help="od razu wykonaj wszystkie zadania raz")

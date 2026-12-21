@@ -27,6 +27,27 @@ CREATE TABLE IF NOT EXISTS alerts_sent (
     key TEXT PRIMARY KEY,
     sent_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS paper_trades (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,
+    source TEXT NOT NULL,            -- 'scan' albo 'insider'
+    tag TEXT NOT NULL UNIQUE,        -- jedna wirtualna pozycja na sygnał
+    ticker TEXT NOT NULL,
+    side TEXT NOT NULL,
+    score REAL,
+    signal_date TEXT NOT NULL,       -- sesja, z której pochodzi sygnał
+    signal_close REAL,
+    stop_dist REAL NOT NULL,         -- odległość SL od wejścia (z ATR)
+    tp_dist REAL,                    -- odległość TP od wejścia; NULL = bez TP
+    exit_by TEXT NOT NULL,           -- ostatnia sesja pozycji (kalendarz NYSE)
+    status TEXT NOT NULL DEFAULT 'pending',   -- pending → open → closed
+    entry_date TEXT, entry_price REAL, stop REAL, take_profit REAL,
+    exit_date TEXT, exit_price REAL, exit_reason TEXT,
+    ret_pct REAL,                    -- wynik po kosztach, %
+    spy_ret_pct REAL,                -- S&P 500 w tych samych dniach, %
+    last_price REAL, last_date TEXT,
+    reasons TEXT
+);
 """
 
 
