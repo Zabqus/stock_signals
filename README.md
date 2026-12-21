@@ -1,6 +1,6 @@
 # stock_signals – skaner sygnałów long / short
 
-Narzędzie analityczne + alerty dla rynku USA i ETF-ów światowych. **Nie składa zleceń**
+Narzędzie analityczne z alertami dla rynku akcji USA i ETF-ów światowych. **Nie składa zleceń**
 (XTB wyłączył API w marcu 2025): propozycje sprawdzasz i otwierasz ręcznie w xStation.
 Short na akcjach w XTB = CFD (dźwignia, swap za noc), dlatego shorty mają krótszy horyzont.
 
@@ -66,7 +66,7 @@ porównanie z losowym wejściem w **tych samych** spółkach, po 20 sesjach:
 
 Przewaga w trafności i medianie jest spójna (oba okresy, cluster i CEO osobno, małe i duże spółki),
 ale średni zwrot nie jest istotnie wyższy, a ~20% zdarzeń nie ma notowań (spółki wycofane z
-giełdy, część to bankruci), co zawyża wynik. To przewaga skromna, nie maszynka do pieniędzy.
+giełdy, część to bankruci), co zawyża wynik. Przewaga jest umiarkowana.
 
 Sygnały techniczne z tabeli wyżej **nie biły** losowego wejścia (`backtest --split`), shorty traciły.
 
@@ -75,47 +75,54 @@ Sygnały techniczne z tabeli wyżej **nie biły** losowego wejścia (`backtest -
 Na początku `scan`, `insiders`, w alertach i na dashboardzie: prawdopodobieństwa decyzji Fed
 na dwóch najbliższych posiedzeniach z rynków predykcyjnych Polymarket. Tylko kontekst, bez punktów.
 
-## Homelab 24/7 (Docker / Dockge)
+## Uruchomienie w kontenerach
 
-Stack z dwóch kontenerów ([compose.yaml](compose.yaml)):
-- **scheduler**: `python -m stock_signals daemon`, czyli skan listy i sprawdzanie insiderów o godzinach
-  z sekcji `daemon` w [settings.yaml](config/settings.yaml) (czas Nowego Jorku, pon–pt).
-  Telegram dostaje tylko **nowe** propozycje (powtórki są pomijane, baza `data/signals.db`).
-- **dashboard**: Streamlit na porcie 8501. **Bez logowania, więc tylko w sieci domowej**
-  (z zewnątrz przez VPN, np. Tailscale/WireGuard, a nie przekierowanie portu).
+Obraz jest publikowany przez CI w GitHub Container Registry: `ghcr.io/zabqus/stock_signals:latest`.
+[compose.yaml](compose.yaml) uruchamia dwie usługi z tego obrazu:
 
-Domyślny harmonogram (czas NY → Polska): insiderzy 8:00, 12:00, 16:45, 20:00 (→ 14:00, 18:00, 22:45, 2:00),
-skan listy 16:45 (→ 22:45, po zamknięciu sesji).
-
-Wdrożenie (Dockge trzyma stacki w `/opt/stacks`):
+| Usługa | Opis |
+|---|---|
+| `scheduler` | `python -m stock_signals daemon`: skan listy obserwowanych i zakupów insiderów według harmonogramu, alerty Telegram wyłącznie o nowych propozycjach |
+| `dashboard` | interfejs Streamlit na porcie `8501` |
 
 ```bash
-cd /opt/stacks
-git clone https://github.com/Zabqus/stock_signals.git stock-signals
-cd stock-signals
-cp .env.example .env && nano .env      # token i chat ID bota Telegram
+mkdir stock-signals && cd stock-signals
+curl -O https://raw.githubusercontent.com/Zabqus/stock_signals/main/compose.yaml
+curl -o .env https://raw.githubusercontent.com/Zabqus/stock_signals/main/.env.example   # uzupełnij
+docker compose up -d
+docker compose logs -f scheduler
 ```
 
-W Dockge: menu → „Scan Stacks Folder”, otwórz stack `stock-signals` → **Start** (pierwszy raz zbuduje obraz).
-Albo z konsoli: `docker compose up -d --build`. Logi: `docker logs -f stock-signals-scheduler`.
+Menedżery stacków (np. Dockge, Portainer) przyjmują zawartość `compose.yaml` bez zmian. Zmienne
+z `.env.example` można podać w ich edytorze zmiennych środowiskowych.
 
-- Konfiguracja: `config/` jest podpięty do kontenera, zmiany w `settings.yaml` / `watchlist.yaml`
-  działają po restarcie stacka, bez przebudowy.
-- Aktualizacja kodu: `git pull` i `docker compose up -d --build` (samo „Update” w Dockge nie przebuduje obrazu).
-- Pierwszy alert po starcie zawiera wszystkie bieżące propozycje (dla aplikacji wszystkie są jeszcze „nowe”), kolejne już tylko nowe.
-- Healthcheck: kontener jest „unhealthy”, jeśli pętla harmonogramu stoi dłużej niż 30 min.
-- Do testu od razu: `docker compose run --rm scheduler python -m stock_signals daemon --now`.
+Konfiguracja i dane:
+- `./config`: przy pierwszym starcie trafiają tu domyślne `settings.yaml` i `watchlist.yaml`. Zmiany
+  obowiązują po restarcie kontenerów, bez przebudowy obrazu.
+- `./data`: cache notowań i danych insiderów, baza propozycji oraz wysłanych alertów (`signals.db`).
 
-## Sprawdzanie commitów (GitHub Actions)
+Harmonogram (sekcja `daemon` w `settings.yaml`, czas America/New_York, dni robocze):
 
-[.github/workflows/ci.yml](.github/workflows/ci.yml) uruchamia się po każdym pushu i pull requeście:
-1. import każdego modułu z repo (łapie pliki pominięte przez `.gitignore`), kompilacja dashboardu, wczytanie konfiguracji,
-2. testy (`pytest`),
-3. blokada sekretów: `.env` w repo albo token bota Telegram w kodzie,
-4. poprawność `compose.yaml`, build obrazu Dockera i próbny start.
+| Zadanie | Domyślne godziny (NY) | Czas polski |
+|---|---|---|
+| zakupy insiderów | 08:00, 12:00, 16:45, 20:00 | 14:00, 18:00, 22:45, 02:00 |
+| skan listy obserwowanych | 16:45 | 22:45 |
 
-Wynik: znaczek ✓/✗ przy commicie na GitHubie i zakładka **Actions**. Przed `git pull` na homelabie
-warto sprawdzić, czy ostatni commit jest zielony.
+Uwagi eksploatacyjne:
+- Pierwszy alert po starcie obejmuje wszystkie bieżące propozycje, kolejne wyłącznie nowe.
+- Healthcheck oznacza `scheduler` jako `unhealthy`, gdy pętla harmonogramu nie działa dłużej niż 30 minut.
+- Natychmiastowe wykonanie wszystkich zadań: `docker compose run --rm scheduler python -m stock_signals daemon --now`.
+- Aktualizacja: `docker compose pull && docker compose up -d`.
+- Dashboard nie ma uwierzytelniania. Udostępniaj go wyłącznie w sieci lokalnej lub przez VPN.
+
+## Ciągła integracja
+
+[.github/workflows/ci.yml](.github/workflows/ci.yml) uruchamia się przy każdym pushu i pull requeście:
+1. import wszystkich modułów pakietu, kompilacja dashboardu i wczytanie konfiguracji,
+2. testy jednostkowe (`pytest`),
+3. kontrola sekretów (plik `.env` lub token bota Telegram w repozytorium),
+4. walidacja `compose.yaml`, build obrazu i test uruchomienia,
+5. na gałęzi `main`: publikacja obrazu w `ghcr.io` (tagi `latest` i skrót commita).
 
 ## Struktura
 
@@ -133,26 +140,9 @@ src/stock_signals/
   insider_scan.py    świeże zdarzenia z całego rynku + poziomy ryzyka
   insider_backtest.py  event study zdarzeń insiderskich
   storage.py       historia propozycji i wysłanych alertów (data/signals.db)
-  daemon.py        tryb 24/7: harmonogram + alerty o nowych sygnałach
+  daemon.py        tryb ciągły: harmonogram i alerty o nowych sygnałach
   alerts/telegram.py
 dashboard/app.py   Streamlit: skaner, insiderzy, wykres, backtest
-Dockerfile, compose.yaml   kontenery pod Dockge
-.github/workflows/ci.yml   sprawdzanie commitów
-.claude/skills/    alphaear-news (skill dla Claude Code)
+Dockerfile, compose.yaml   obraz i uruchomienie w kontenerach
+.github/workflows/ci.yml   ciągła integracja i publikacja obrazu
 ```
-
-## Skill alphaear-news
-
-Zainstalowany w `.claude/skills/alphaear-news` z
-[RKiding/Awesome-finance-skills](https://github.com/RKiding/Awesome-finance-skills). To skill dla
-Claude'a w czacie, nie część aplikacji. Testy na żywo (12.2026): „gorące newsy” to głównie chińskie
-źródła o Chinach (WallstreetCN, Weibo, Zhihu) i Hacker News, a domyślna lista Polymarket to
-polityka (nominacje 2028). Dla akcji USA realnie przydatny był pomysł z Polymarket, więc aplikacja
-ma własny moduł `data/polymarket.py`, filtrowany do decyzji Fed.
-
-## Dalej (wg planu z notatki)
-
-1. Uruchomić skan i backtest na prawdziwych danych, dostroić wagi/progi.
-2. Lepszy sentyment (FinBERT), Form 4 prosto z SEC EDGAR.
-3. ~~Harmonogram~~: gotowe – tryb `daemon` w kontenerze (sekcja Homelab).
-4. Płatne źródła (options flow, dark pool, short interest), jeśli backtest pokaże sens.

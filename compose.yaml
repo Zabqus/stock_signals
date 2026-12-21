@@ -1,44 +1,39 @@
-# Stack dla Dockge (albo: docker compose up -d --build)
-# Dwa kontenery z jednego obrazu:
-#   scheduler – harmonogram skanów 24/7 + alerty Telegram o nowych sygnałach
-#   dashboard – podgląd w przeglądarce: http://<ip-serwera>:8501  (bez logowania – tylko w sieci domowej!)
+# stock_signals – uruchomienie w kontenerach.
+#
+#   scheduler  harmonogram skanów (czas giełdy w Nowym Jorku) i alerty Telegram o nowych sygnałach
+#   dashboard  interfejs w przeglądarce na porcie 8501 (bez uwierzytelniania – tylko sieć lokalna/VPN)
+#
+# Obraz budowany przez CI z gałęzi main. Lokalny build zamiast pobierania:
+#   docker build -t ghcr.io/zabqus/stock_signals:latest .
+
+x-common: &common
+  image: ghcr.io/zabqus/stock_signals:latest
+  restart: unless-stopped
+  env_file:
+    - path: .env              # TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID, opcjonalnie FINNHUB_API_KEY
+      required: false
+  environment:
+    TZ: Europe/Warsaw         # strefa czasowa logów; harmonogram liczony jest w czasie Nowego Jorku
+  volumes:
+    - ./config:/app/config    # settings.yaml, watchlist.yaml (domyślne kopiowane przy pierwszym starcie)
+    - ./data:/app/data        # cache danych, baza propozycji i wysłanych alertów
 
 services:
   scheduler:
-    build: .
-    image: stock-signals:latest
+    <<: *common
     container_name: stock-signals-scheduler
-    restart: unless-stopped
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      TZ: Europe/Warsaw          # tylko czas w logach; harmonogram liczy się w czasie Nowego Jorku
-    volumes:
-      - ./config:/app/config     # settings.yaml, watchlist.yaml – edytujesz na hoście
-      - ./data:/app/data         # cache danych, baza propozycji, wysłane alerty
     healthcheck:
       test: ["CMD", "python", "-c", "import os,time,sys; sys.exit(0 if time.time()-os.path.getmtime('/app/data/heartbeat')<1800 else 1)"]
       interval: 60s
       timeout: 10s
-      start_period: 15m          # pierwszy start pobiera historię insiderów – może potrwać
+      start_period: 5m
       retries: 3
 
   dashboard:
-    build: .                     # ten sam obraz (z cache budowania)
-    image: stock-signals:latest
+    <<: *common
     container_name: stock-signals-dashboard
-    restart: unless-stopped
     depends_on:
       - scheduler
-    env_file:
-      - path: .env
-        required: false
-    environment:
-      TZ: Europe/Warsaw
-    volumes:
-      - ./config:/app/config
-      - ./data:/app/data
     ports:
       - "8501:8501"
     command: ["python", "-m", "streamlit", "run", "/app/dashboard/app.py",

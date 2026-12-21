@@ -1,5 +1,9 @@
 FROM python:3.11-slim
 
+LABEL org.opencontainers.image.title="stock_signals" \
+      org.opencontainers.image.description="Skaner sygnałów rynku akcji USA z alertami Telegram" \
+      org.opencontainers.image.source="https://github.com/Zabqus/stock_signals"
+
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
