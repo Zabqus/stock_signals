@@ -37,6 +37,7 @@ class Analysis:
     atr: float | None = None
     news: list[str] = field(default_factory=list)
     tag: str = ""  # klucz do pomijania powtórzonych alertów
+    extra: dict = field(default_factory=dict)  # dane specyficzne dla źródła (np. zdarzenie insiderskie)
 
     @property
     def is_signal(self) -> bool:

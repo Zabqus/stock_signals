@@ -1,0 +1,13 @@
+# Wygląd dashboardu. Streamlit czyta ten plik z katalogu, z którego jest uruchamiany.
+
+[theme]
+base = "dark"
+backgroundColor = "#171614"
+secondaryBackgroundColor = "#24231f"
+textColor = "#edebe8"
+dataframeBorderColor = "#000000"            # czarne linie między wierszami i kolumnami
+dataframeHeaderBackgroundColor = "#0f0e0d"  # nagłówek tabeli ciemniejszy od komórek
+dataframeHeaderTextColor = "#b8b5b0"
+
+[browser]
+gatherUsageStats = false

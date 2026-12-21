@@ -17,6 +17,7 @@ COPY src ./src
 RUN pip install ".[dashboard]"
 
 COPY dashboard ./dashboard
+COPY .streamlit ./.streamlit
 COPY config ./config.default
 
 # Domyślna konfiguracja trafia do /app/config przy pierwszym starcie (jeśli wolumen jest pusty),

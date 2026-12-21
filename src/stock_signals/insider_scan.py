@@ -51,6 +51,9 @@ def insider_ideas(cfg: Config, days: int | None = None) -> list[Analysis]:
                   f"Od raportu: {sessions_since} sesji, kurs {since:+.1%}"],
             news=[ev.company, ev.insiders],
             tag=f"insider:{ev.ticker}:{ev.event_date.date()}",
+            extra={"company": ev.company, "insiders": ev.insiders, "value": float(ev.total_value),
+                   "who": who, "report_date": ev.event_date, "since_pct": float(since) * 100,
+                   "sessions_since": sessions_since, "horizon": horizon},
         )
         expired = sessions_since >= horizon
         if expired:  # pokazujemy, ale to już nie jest propozycja

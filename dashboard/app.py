@@ -60,6 +60,16 @@ tab_scan, tab_ins, tab_chart, tab_bt = st.tabs(["Skaner", "Insiderzy", "Wykres",
 
 results = cached_scan(tuple(tickers), with_events) if tickers else []
 
+CELL_BG = "#22211d"   # tło komórek: ciemniejsze od białego, odróżnia tabelę od tła strony
+
+
+def table(df: pd.DataFrame, **kwargs) -> None:
+    """Wszystkie tabele w jednym stylu: ciemne komórki, czarne linie (motyw w .streamlit/config.toml)."""
+    if len(df) <= 15:  # krótkie tabele bez przewijania w środku
+        kwargs.setdefault("height", 35 * (len(df) + 1) + 3)
+    st.dataframe(df.style.set_properties(**{"background-color": CELL_BG}), width="stretch", **kwargs)
+
+
 def reasons(a) -> str:
     return " · ".join([f"＋ {r}" for r in a.bull] + [f"－ {r}" for r in a.bear])
 
@@ -87,7 +97,7 @@ with tab_scan:
                "Wejście na pierwszej sesji po sygnale, wyjście przy SL, TP albo na zamknięciu w dniu „wyjście do”. "
                "LONG zarabia na wzroście (SL pod ceną), SHORT na spadku (SL nad ceną).")
     if picks:
-        st.dataframe(pd.DataFrame([{
+        table(pd.DataFrame([{
             "strona": ("🟢 LONG" if a.side == "LONG" else "🔴 SHORT"),
             "ticker": a.ticker,
             "wynik": a.score,
@@ -101,7 +111,7 @@ with tab_scan:
             "wejście": add_sessions(a.date, 1),
             "wyjście do": exit_date(a.date, a.horizon_days),
             "uzasadnienie": reasons(a),
-        } for a in picks]), width="stretch", hide_index=True, column_config={
+        } for a in picks]), hide_index=True, column_config={
             "wynik": SCORE, "cena": PRICE, "SL": PRICE, "TP": PRICE,
             "ryzyko do SL": PCT, "zysk do TP": PCT,
             "ryzyko $": st.column_config.NumberColumn(format="%.0f"),
@@ -114,7 +124,7 @@ with tab_scan:
     st.subheader("Pozostałe spółki")
     st.caption("Bez propozycji. „Do progu” = ile punktów brakuje do propozycji LONG/SHORT.")
     if rest:
-        st.dataframe(pd.DataFrame([{
+        table(pd.DataFrame([{
             "ticker": a.ticker,
             "wynik": a.score,
             "do progu": max(min_score - abs(a.score), 0),
@@ -123,7 +133,7 @@ with tab_scan:
             "RSI": a.rsi,
             "wolumen x": a.vol_ratio,
             "sygnały": reasons(a),
-        } for a in rest]), width="stretch", hide_index=True, column_config={
+        } for a in rest]), hide_index=True, column_config={
             "wynik": SCORE, "do progu": st.column_config.NumberColumn(format="%.2f"),
             "zamknięcie": PRICE, "RSI": st.column_config.NumberColumn(format="%.0f"),
             "wolumen x": st.column_config.NumberColumn(format="%.1fx"),
@@ -143,17 +153,67 @@ with tab_ins:
              "Backtest 2022–2026: ok. +5 pp trafności i wyższa mediana niż losowe wejście, "
              "średni zwrot bez istotnej przewagi. Trzymanie 20 sesji, bez TP.")
     ideas = cached_insiders()
-    st.dataframe(pd.DataFrame([{
-        "ticker": a.ticker, "spółka": a.news[0] if a.news else "", "aktywne": a.is_signal,
-        "zamknięcie": round(a.close, 2), "SL": a.stop and round(a.stop, 2), "szt.": a.qty,
-        "zostało sesji": a.horizon_days, "zakup": a.bull[0] if a.bull else "", "od raportu": a.bull[1] if len(a.bull) > 1 else "",
-    } for a in ideas]), width="stretch", hide_index=True)
-    for a in ideas:
-        if a.news:
-            with st.expander(f"{a.ticker} – kto kupował"):
-                st.write(a.news[1])
-                for r in a.bull[2:] + a.bear:
-                    st.markdown(f"- {r}")
+    active = [a for a in ideas if a.is_signal]
+    done = [a for a in ideas if not a.is_signal]
+
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Zdarzenia (30 dni)", len(ideas))
+    c2.metric("🟢 W oknie trzymania", len(active))
+    c3.metric("Po oknie 20 sesji", len(done))
+
+    def tech(a) -> str:
+        return " · ".join(r.replace("[tech] ", "＋ ") for r in a.bull if r.startswith("[tech]")) + \
+            "".join(" · " + r.replace("[tech] ", "－ ") for r in a.bear if r.startswith("[tech]"))
+
+    st.subheader("W oknie trzymania")
+    st.caption("LONG od otwarcia sesji po raporcie do zamknięcia w dniu „wyjście do” (20 sesji). "
+               "SL z ATR służy do wielkości pozycji, TP nie ma (tak był testowany sygnał).")
+    if active:
+        table(pd.DataFrame([{
+            "ticker": a.ticker,
+            "spółka": a.extra.get("company", ""),
+            "zakupy $": a.extra.get("value"),
+            "kto": a.extra.get("who", ""),
+            "raport": a.extra.get("report_date"),
+            "od raportu": a.extra.get("since_pct"),
+            "cena": a.close,
+            "SL": a.stop,
+            "ryzyko do SL": abs(a.stop / a.close - 1) * 100 if a.stop else None,
+            "szt.": a.qty,
+            "ryzyko $": a.risk_amount,
+            "zostało sesji": a.horizon_days,
+            "wyjście do": exit_date(a.date, a.horizon_days),
+            "technika": tech(a),
+        } for a in active]), hide_index=True, column_config={
+            "zakupy $": st.column_config.NumberColumn(format="$%,.0f"),
+            "raport": DATE, "wyjście do": DATE,
+            "od raportu": st.column_config.NumberColumn(format="%+.1f%%"),
+            "cena": PRICE, "SL": PRICE, "ryzyko do SL": PCT,
+            "ryzyko $": st.column_config.NumberColumn(format="%.0f"),
+            "technika": st.column_config.TextColumn(width="large"),
+        })
+    else:
+        st.info("Brak zdarzeń w oknie trzymania.")
+
+    if done:
+        st.subheader("Po oknie 20 sesji")
+        st.caption("Okno z backtestu minęło – już nie są propozycjami, zostają do wglądu.")
+        table(pd.DataFrame([{
+            "ticker": a.ticker,
+            "spółka": a.extra.get("company", ""),
+            "zakupy $": a.extra.get("value"),
+            "kto": a.extra.get("who", ""),
+            "raport": a.extra.get("report_date"),
+            "od raportu": a.extra.get("since_pct"),
+            "cena": a.close,
+        } for a in done]), hide_index=True, column_config={
+            "zakupy $": st.column_config.NumberColumn(format="$%,.0f"),
+            "raport": DATE, "od raportu": st.column_config.NumberColumn(format="%+.1f%%"), "cena": PRICE,
+        })
+
+    with st.expander("Kto kupował (nazwiska i funkcje)"):
+        for a in ideas:
+            st.markdown(f"**{a.ticker}** – {a.extra.get('insiders', '')}")
 
 with tab_chart:
     if tickers:
@@ -182,8 +242,7 @@ with tab_bt:
         if trades.empty:
             st.info("Brak transakcji.")
         else:
-            st.dataframe(summarize(trades, "2024-07-01"), width="stretch")
+            table(summarize(trades, "2024-07-01"))
             st.caption("'losowe' = wejście co drugą sesję z tym samym SL/TP i kosztami – punkt odniesienia.")
             signal_trades = trades[trades.strategy == "sygnały"].drop(columns="strategy")
-            st.dataframe(signal_trades.sort_values("entry_date", ascending=False),
-                         width="stretch", hide_index=True)
+            table(signal_trades.sort_values("entry_date", ascending=False), hide_index=True)
